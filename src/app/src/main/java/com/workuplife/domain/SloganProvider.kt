@@ -16,24 +16,26 @@ object SloganProvider {
 
     fun getSlogan(config: WorkConfig, now: LocalDateTime = LocalDateTime.now()): String {
         val today = now.toLocalDate()
-        if (!config.workDays.contains(today.dayOfWeek)) return categories["REST"]!!.random()
+        val key = if (!config.workDays.contains(today.dayOfWeek)) {
+            "REST"
+        } else {
+            val start = today.atTime(config.startTime)
+            var end = today.atTime(config.endTime)
+            if (end.isBefore(start)) end = end.plusDays(1)
 
-        val start = today.atTime(config.startTime)
-        var end = today.atTime(config.endTime)
-        if (end.isBefore(start)) end = end.plusDays(1)
-
-        val key = when {
-            now.isBefore(start.minusMinutes(30)) -> "MORNING"
-            now.isBefore(start) -> "START"
-            now.isAfter(end) -> "OFF"
-            now.isAfter(end.minusMinutes(30)) -> "NEAR_END"
-            now.hour in 12..13 -> "NOON"
-            else -> "WORKING"
+            when {
+                now.isBefore(start.minusMinutes(30)) -> "MORNING"
+                now.isBefore(start) -> "START"
+                now.isAfter(end) -> "OFF"
+                now.isAfter(end.minusMinutes(30)) -> "NEAR_END"
+                now.hour in 12..13 -> "NOON"
+                else -> "WORKING"
+            }
         }
-        
-        // 使用日期作为随机种子，确保同一时段内文案相对稳定，不会秒变
+
+        // 同一天、同一文案类别始终使用相同随机种子，避免每秒刷新时文案来回跳变。
         val pool = categories[key] ?: categories["WORKING"]!!
-        val seed = now.toLocalDate().toEpochDay().toInt() + key.hashCode()
+        val seed = today.toEpochDay().toInt() + key.hashCode()
         return pool[Random(seed).nextInt(pool.size)]
     }
 }
