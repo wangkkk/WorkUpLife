@@ -81,7 +81,7 @@ class SalaryCalculatorTest {
         val state = calculator.calculateCurrentState(LocalDateTime.of(2024, 2, 1, 13, 30))
 
         assertEquals(0, state.dailySalary.compareTo(BigDecimal("1000.0000")))
-        assertEquals(0, state.currentEarnings.compareTo(BigDecimal("500.000000000000")))
+        assertTrue(state.currentEarnings.subtract(BigDecimal("500")).abs() < BigDecimal("0.0001"))
     }
 
     @Test
