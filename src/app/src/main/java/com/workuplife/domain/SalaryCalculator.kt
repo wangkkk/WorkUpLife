@@ -25,9 +25,12 @@ class SalaryCalculator(private val config: WorkConfig) {
         return count
     }
 
+    private fun dailySalaryFor(yearMonth: YearMonth): BigDecimal =
+        BigDecimal.valueOf(config.monthlySalary)
+            .divide(BigDecimal.valueOf(calculateTotalWorkDays(yearMonth).toLong()), 4, RoundingMode.HALF_UP)
+
     val dailySalary: BigDecimal
-        get() = BigDecimal.valueOf(config.monthlySalary)
-            .divide(BigDecimal.valueOf(calculateTotalWorkDays(YearMonth.now()).toLong()), 4, RoundingMode.HALF_UP)
+        get() = dailySalaryFor(YearMonth.now())
 
     val totalWorkSeconds: Long
         get() {
@@ -36,48 +39,58 @@ class SalaryCalculator(private val config: WorkConfig) {
             return duration
         }
 
+    private fun secondSalaryFor(yearMonth: YearMonth): BigDecimal =
+        dailySalaryFor(yearMonth).divide(BigDecimal.valueOf(totalWorkSeconds), 12, RoundingMode.HALF_UP)
+
+    private fun hourlySalaryFor(yearMonth: YearMonth): BigDecimal =
+        dailySalaryFor(yearMonth).divide(BigDecimal.valueOf(totalWorkSeconds / 3600.0), 4, RoundingMode.HALF_UP)
+
     val secondSalary: BigDecimal
-        get() = dailySalary.divide(BigDecimal.valueOf(totalWorkSeconds), 12, RoundingMode.HALF_UP)
+        get() = secondSalaryFor(YearMonth.now())
 
     val hourlySalary: BigDecimal
-        get() = dailySalary.divide(BigDecimal.valueOf(totalWorkSeconds / 3600.0), 4, RoundingMode.HALF_UP)
+        get() = hourlySalaryFor(YearMonth.now())
 
     fun calculateCurrentState(now: LocalDateTime): SalaryState {
         val today = now.toLocalDate()
-        val isWorkDaySet = config.workDays.contains(today.dayOfWeek)
-        
+        val yearMonth = YearMonth.from(today)
+        val isWorkDay = config.workDays.contains(today.dayOfWeek)
+        val dailySalary = dailySalaryFor(yearMonth)
+        val secondSalary = secondSalaryFor(yearMonth)
+        val hourlySalary = hourlySalaryFor(yearMonth)
+
         val start = today.atTime(config.startTime)
         var end = today.atTime(config.endTime)
-        if (end.isBefore(start) || end.isEqual(start)) end = end.plusDays(1)
+        if (!end.isAfter(start)) end = end.plusDays(1)
 
         val windowDuration = Duration.between(start, end).seconds
-        
-        // 判定今日任务是否已完成（超过下班时间）
-        val isFinished = now.isAfter(end)
+        val isFinished = isWorkDay && !now.isBefore(end)
 
         val progress = when {
-            now.isBefore(start) -> 0f
-            isFinished -> 1.0f
-            else -> Duration.between(start, now).seconds.toFloat() / windowDuration.toFloat()
+            !isWorkDay || now.isBefore(start) -> 0f
+            isFinished -> 1f
+            else -> (Duration.between(start, now).seconds.toFloat() / windowDuration.toFloat()).coerceIn(0f, 1f)
         }
 
-        val todayEarnings = if (isWorkDaySet) {
+        val todayEarnings = if (isWorkDay) {
             when {
                 now.isBefore(start) -> BigDecimal.ZERO
                 isFinished -> dailySalary
                 else -> secondSalary.multiply(BigDecimal.valueOf(Duration.between(start, now).seconds))
             }
-        } else BigDecimal.ZERO
+        } else {
+            BigDecimal.ZERO
+        }
 
         val passedDays = calculatePassedWorkDays(today)
         val monthlyEarned = dailySalary.multiply(BigDecimal.valueOf(passedDays.toLong())).add(todayEarnings)
-        
+
         return SalaryState(
             currentEarnings = todayEarnings,
             monthlyEarned = monthlyEarned,
-            remainingDays = (calculateTotalWorkDays(YearMonth.from(today)) - passedDays - (if (isWorkDaySet) 1 else 0)).coerceAtLeast(0),
+            remainingDays = (calculateTotalWorkDays(yearMonth) - passedDays - (if (isWorkDay) 1 else 0)).coerceAtLeast(0),
             progress = progress,
-            isWorking = isWorkDaySet && now.isAfter(start) && !isFinished,
+            isWorking = isWorkDay && !now.isBefore(start) && !isFinished,
             isFinished = isFinished,
             dailySalary = dailySalary,
             hourlySalary = hourlySalary
