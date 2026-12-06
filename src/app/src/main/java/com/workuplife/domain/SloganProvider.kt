@@ -21,21 +21,21 @@ object SloganProvider {
         } else {
             val start = today.atTime(config.startTime)
             var end = today.atTime(config.endTime)
-            if (end.isBefore(start)) end = end.plusDays(1)
+            if (!end.isAfter(start)) end = end.plusDays(1)
 
             when {
                 now.isBefore(start.minusMinutes(30)) -> "MORNING"
                 now.isBefore(start) -> "START"
-                now.isAfter(end) -> "OFF"
-                now.isAfter(end.minusMinutes(30)) -> "NEAR_END"
+                !now.isBefore(end) -> "OFF"
+                !now.isBefore(end.minusMinutes(30)) -> "NEAR_END"
                 now.hour in 12..13 -> "NOON"
                 else -> "WORKING"
             }
         }
 
-        // 同一天、同一文案类别始终使用相同随机种子，避免每秒刷新时文案来回跳变。
-        val pool = categories[key] ?: categories["WORKING"]!!
-        val seed = today.toEpochDay().toInt() + key.hashCode()
+        // 固定日期与文案类别的随机种子，避免周期刷新时文案抖动。
+        val pool = categories.getValue(key)
+        val seed = now.toLocalDate().toEpochDay().toInt() + key.hashCode()
         return pool[Random(seed).nextInt(pool.size)]
     }
 }
